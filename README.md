@@ -1,168 +1,108 @@
 # Delhi Bus Data Automation
 
-Automated pipeline that collects real-time GPS positions of Delhi buses using the [Delhi GTFS-Realtime API](https://otd.delhi.gov.in) and uploads snapshots to Google Drive.
+This project saves live Delhi bus positions every five minutes. At the end of each day, it combines the snapshots into one Parquet file and uploads that file to the public Hugging Face dataset:
 
-The pipeline runs 24/7 on an **Oracle Cloud Infrastructure (OCI) Always Free VM** using Linux `cron`, with zero recurring costs.
+[Vishall211/Delhi_Bus_GTFS-RT_Position](https://huggingface.co/datasets/Vishall211/Delhi_Bus_GTFS-RT_Position)
 
-*(For detailed architectural decision records and the evolution history from GitHub Actions to Oracle VM, see [`progress/ARCHITECTURE_LOG.md`](progress/ARCHITECTURE_LOG.md)).*
+## How it works
 
-## How It Works
+1. The Oracle VM checks the Delhi Open Transit feed every five minutes.
+2. Each check saves a CSV snapshot on the VM under `data/raw/YYYY-MM-DD/`.
+3. Every ten minutes, the publisher checks for finished days.
+4. It combines each finished day into `data/YYYY-MM-DD.parquet` and uploads it to Hugging Face.
+5. After Hugging Face confirms the upload, the VM deletes that day's snapshots and temporary Parquet file.
 
-The pipeline consists of two stages:
+If an upload fails, the VM keeps the local files and tries again later. A day is not published before it is complete. The project keeps one Parquet file for each date in the dataset.
 
-1. **Collector** — Fetches live vehicle positions from the Delhi transport API (GTFS-RT protobuf), parses them into a CSV snapshot, saves it temporarily, and uploads it to Google Drive under `Delhi Bus Data Automation/Raw/<DD Mon YYYY>/`.
-2. **Compiler** — Reads all raw snapshots for today directly from Google Drive, removes duplicate records (`entity_id` + `timestamp`), sorts the consolidated dataset, and uploads a daily final CSV to Google Drive under `Delhi Bus Data Automation/Final/Delhi Bus - <DD Mon YYYY>.csv`.
+## Current setup
 
-Automation runs automatically 24/7 on an Oracle Cloud Linux instance via `cron` (every 5 minutes for collection, and 23:55 IST for compilation).
+- Oracle VM in Mumbai, running Ubuntu 24.04 on `VM.Standard.E2.1.Micro`.
+- The VM is marked Always Free eligible in Oracle Cloud.
+- Hugging Face authentication works, and the target dataset is public.
+- The five-minute collection timer and ten-minute publishing timer are active.
+- A live collection check succeeded with 394 and 395 bus records. The first complete daily Parquet upload happens after the current collection day ends.
+- The previous Oracle VM was terminated after the new collector worked. Its attached boot volume was selected for permanent deletion.
 
----
+The Google Drive files from the older setup were left untouched for manual download. Google Drive is no longer used by this project.
 
-## Project Structure
+## Free service limits
 
-```
-Delhi Bus Data Automation/
-├── progress/
-│   ├── 01_Phase1_GitHub_Actions_Cron_2026-10-05.md # Initial GitHub Actions + Service Account setup
-│   ├── 02_Phase2_External_Cron_OAuth_2026-10-06.md # cron-job.org dispatch & quota incident analysis
-│   ├── 03_Phase3_Oracle_Cloud_VM_2026-10-13.md     # Current Oracle Cloud VM production deployment
-│   └── SUMMARY_PROGRESS.md                         # Master summary covering all evolution milestones
-├── .github/workflows/
-│   └── collect.yml        # GitHub Actions workflow (legacy / fallback)
-├── Collector/
-│   ├── Collect.py         # Fetches API data → saves CSV → uploads to Drive
-│   └── drive.py           # Google Drive OAuth auth, folder management, upload
-├── Compiler/
-│   └── Compile.py         # Downloads daily snapshots from Drive → deduplicated final CSV
-├── data/                  # Local data directory (git-ignored)
-├── temp/                  # Temporary snapshot directory (git-ignored)
-├── temp_compile/          # Temporary compilation directory (git-ignored)
-├── .gitignore
-├── requirements.txt
-└── README.md
-```
+The VM shape is Always Free eligible, but Oracle can have limited capacity and can reclaim idle free VMs. Keep the VM in the tenancy's home region and check the Always Free label and storage limits in the console. Do not upgrade to a paid shape to get past a quota or capacity error.
 
----
+Hugging Face supports public datasets on its free Hub plan within current storage and usage limits. It is not unlimited storage or a guarantee of uninterrupted service. Check [Oracle Always Free limits](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) and [Hugging Face storage limits](https://huggingface.co/docs/hub/storage-limits) before expanding the project.
 
-## Setup
+## Data fields
 
-### 1. Clone the repository
+Each row is one bus position observation. Repeated observations of the same bus are kept.
 
-```bash
-git clone https://github.com/vishall211/Delhi-Bus-Data-Automation.git
-cd Delhi-Bus-Data-Automation
-```
+| Field | Meaning |
+|---|---|
+| `entity_id` | Feed entity identifier |
+| `trip_trip_id` | Trip identifier, when provided |
+| `trip_start_time` | Scheduled trip start time, when provided |
+| `trip_start_date` | Trip date, when provided |
+| `trip_schedule_relationship` | GTFS trip relationship value |
+| `trip_route_id` | Route identifier, when provided |
+| `position_latitude` | Latitude from the feed |
+| `position_longitude` | Longitude from the feed |
+| `position_speed` | Speed in metres per second, when provided |
+| `timestamp` | Feed timestamp in Unix seconds |
+| `vehicle_id` | Vehicle identifier, when provided |
+| `vehicle_label` | Vehicle label, when provided |
+| `collected_at` | Time this project received the feed, in India time |
 
-### 2. Create a virtual environment
+## Secrets and keys
 
-```bash
-python -m venv .venv
-source .venv/bin/activate
-```
+The collector needs a Delhi API key and a Hugging Face token with write access to the dataset. On the VM they are stored in `/etc/delhi-bus-collector.env`, owned by root and readable only by root. The SSH private key stays on the owner's Mac.
 
-### 3. Install dependencies
+Never commit API keys, Hugging Face tokens, SSH private keys, OAuth files, or generated data to GitHub. The `.gitignore` file excludes these items.
 
-```bash
-pip install -r requirements.txt
-```
+## Install on another Oracle Ubuntu VM
 
-### 4. Authentication & Environment Variables
+The live VM is already set up. These steps are for a replacement VM:
 
-The project uses OAuth 2.0 to access Google Drive and an API key from Delhi Open Transit Data.
+1. Create an Ubuntu VM with the `VM.Standard.E2.1.Micro` shape in the tenancy's home region. Check that Oracle marks it Always Free eligible.
+2. Download and keep the SSH private key. Add an SSH ingress rule for your own public IP on port 22.
+3. From the project folder on your Mac, copy the project files to the VM. Replace the key path and IP address with your own:
 
-| Variable | Description |
-|----------|-------------|
-| `DELHI_API_KEY` | API key from [otd.delhi.gov.in](https://otd.delhi.gov.in) for accessing GTFS-RT feeds |
-| `GOOGLE_DRIVE_TOKEN_B64` | Base64-encoded string of the OAuth `token.json` file (used for GitHub Actions / headless runs) |
-
-#### Local Development
-For local runs, place your generated `token.json` in the project root (it is git-ignored):
-```bash
-export DELHI_API_KEY="your-api-key"
-```
-*(If `GOOGLE_DRIVE_TOKEN_B64` is not set, `drive.py` automatically falls back to reading `token.json` from the root directory).*
-
-#### GitHub Actions
-For automated runs on GitHub Actions, add these as **Repository Secrets** in **Settings → Secrets and variables → Actions**:
-1. `DELHI_API_KEY`: Your Delhi Open Transit API key.
-2. `GOOGLE_DRIVE_TOKEN_B64`: Base64-encoded content of your `token.json`. To generate this string locally:
    ```bash
-   base64 -i token.json | tr -d '\n'
+   ssh -i /path/to/oracle-private-key ubuntu@VM_PUBLIC_IP 'mkdir -p ~/delhi-bus-project'
+   scp -i /path/to/oracle-private-key -r Collector Compiler deploy requirements.txt ubuntu@VM_PUBLIC_IP:~/delhi-bus-project/
    ```
 
-### 5. Google Drive Folder Structure
+4. Install the collector and timers:
 
-Ensure the following folder structure exists in your Google Drive:
+   ```bash
+   ssh -i /path/to/oracle-private-key ubuntu@VM_PUBLIC_IP
+   cd ~/delhi-bus-project
+   sudo bash deploy/oracle/install.sh
+   exit
+   ```
 
-```
-Delhi Bus Data Automation/
-├── Raw/
-└── Final/
-```
+5. Create or rotate the Delhi API key and create a Hugging Face write token scoped to the dataset. Do not share either token in chat.
+6. From the project folder on your Mac, run:
 
-- The Collector will automatically create date-wise subfolders inside `Raw/` (e.g. `Raw/08 Oct 2026/`).
-- The Compiler will upload the consolidated daily file to `Final/`.
+   ```bash
+   bash deploy/oracle/set-secrets.sh
+   ```
 
----
+   Enter the VM address and private key path when asked. The helper does not display the API key or Hugging Face token while you type. It sends them over SSH and enables both timers.
 
-## Usage
+7. Check the schedule:
 
-### Run Collector Locally
+   ```bash
+   ssh -i /path/to/oracle-private-key ubuntu@VM_PUBLIC_IP \
+     'systemctl list-timers "delhi-bus-*"'
+   ```
 
-```bash
-python Collector/Collect.py
-```
+## Project files
 
-This will:
-- Fetch current bus positions from the Delhi API
-- Save a timestamped CSV to `temp/`
-- Upload the CSV to Google Drive under `Delhi Bus Data Automation/Raw/<date>/`
+- `Collector/Collect.py` fetches and saves each five-minute snapshot.
+- `Collector/huggingface.py` connects to the Hugging Face dataset.
+- `Compiler/Compile.py` combines and publishes completed days.
+- `deploy/oracle/` contains the Oracle install helper, secret setup helper, and systemd schedules.
+- `progress/` contains a plain-language record of earlier setups, problems, and fixes.
 
-### Run Compiler Locally
+## Data source
 
-```bash
-python Compiler/Compile.py
-```
-
-This will:
-- Query Google Drive for all snapshots in `Delhi Bus Data Automation/Raw/<today>/`
-- Download and combine all snapshot records
-- Remove duplicate records (by `entity_id` + `timestamp`)
-- Upload the consolidated file to `Delhi Bus Data Automation/Final/Delhi Bus - <date>.csv`
-
----
-
-## Data Schema
-
-Each snapshot contains the following columns:
-
-| Column | Description |
-|--------|-------------|
-| `entity_id` | Unique bus identifier (vehicle registration number) |
-| `trip_trip_id` | GTFS trip ID |
-| `trip_start_time` | Scheduled trip start time |
-| `trip_start_date` | Trip date (`YYYYMMDD`) |
-| `trip_schedule_relationship` | Schedule relationship (`0` = scheduled, `1` = added) |
-| `trip_route_id` | GTFS route ID |
-| `position_latitude` | Bus latitude |
-| `position_longitude` | Bus longitude |
-| `position_speed` | Speed in m/s |
-| `timestamp` | UNIX epoch timestamp from the bus GPS device |
-| `vehicle_id` | Vehicle identifier |
-| `vehicle_label` | Vehicle display label |
-
----
-
-## GitHub Actions & Automated Scheduling
-
-The workflow ([`.github/workflows/collect.yml`](.github/workflows/collect.yml)) supports:
-
-1. **`workflow_dispatch`**: Trigger data collection manually anytime from GitHub's **Actions** tab.
-2. **`repository_dispatch`**: Triggered externally via GitHub API webhooks:
-   - Event `collect`: Runs `Collector/Collect.py` (e.g. every 5 minutes from [cron-job.org](https://cron-job.org)).
-   - Event `compile`: Runs `Compiler/Compile.py` (e.g. nightly at 23:55 IST).
-
----
-
-## License
-
-This project is for personal/educational use.
+Bus locations come from the [Delhi Open Transit Data](https://otd.delhi.gov.in/) real-time feed. Follow the source's terms when reusing or sharing the data.

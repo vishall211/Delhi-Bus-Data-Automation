@@ -15,14 +15,14 @@ __pycache__/
 .env
 .env.*
 *.env
-*secret*
-*credential*
+*.secret
+*.secrets
+*.credential
+*.credentials
 *.pem
 *.key
 
-# Google OAuth Credentials & Keys
-oauth_client.json
-token.json
+# Local credentials and account tokens
 *.json
 !requirements*.json
 

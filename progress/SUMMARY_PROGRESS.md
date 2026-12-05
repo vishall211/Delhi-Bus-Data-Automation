@@ -1,97 +1,37 @@
-# Delhi Bus Data Automation: Project Evolution & Architectural Summary
+# Project progress
 
-This master document provides a comprehensive, unified history of all architecture phases, decisions, incident post-mortems, and deployment steps for the **Delhi Bus Data Automation** pipeline.
+## Earlier setups
 
----
+- **Phase 1 — GitHub Actions:** The first collector used GitHub's scheduled workflow. The schedule could run late, and a full hosted runner had to start for every five-minute collection.
+- **Phase 2 — External schedule and GitHub Actions:** An external scheduler started the same hosted workflow. The free Actions minutes ran out because the project launched a job every five minutes. The external schedule did not remove the per-run cost.
+- **Phase 3 — Oracle and Google Drive:** Collection moved to an Oracle VM. Data stopped appearing in Drive after October 2026. We could not confirm the exact reason. The old Drive files remain available in Drive for manual download.
 
-## Executive Summary
+The old Drive upload code, its Google API dependencies, and the unused GitHub Actions workflow have been removed. The earlier phase notes remain as history.
 
-| Phase | Date | Trigger Mechanism | Compute Platform | Storage Destination | Outcome / Status |
-|---|---|---|---|---|---|
-| **Phase 1** | **05 Oct 2026** | GitHub Actions schedule (`cron: "*/5 * * * *"`) | GitHub-hosted Runner (`ubuntu-latest`) | Google Drive via Service Account | Retired due to severe cron delays (15–45 min) and permissions friction. |
-| **Phase 2** | **06 Oct 2026** | External Webhook ([cron-job.org](https://cron-job.org)) → GitHub `repository_dispatch` | GitHub-hosted Runner (`ubuntu-latest`) | Google Drive via OAuth 2.0 user tokens | Failed on **13 Oct 2026** after exhausting all 2,000 GitHub free minutes in 7 days. |
-| **Phase 3** | **13 Oct 2026** | Native Linux System `cron` daemon | **Oracle Cloud Infrastructure (OCI)** Always Free VM (`VM.Standard.E2.1.Micro`) | Google Drive via OAuth 2.0 (`Raw/` & `Final/`) | **Active & In Production**. 100% free forever with zero runtime minute limits. |
+## Current setup — Phase 4
 
----
+The live collector is on an Oracle `VM.Standard.E2.1.Micro` VM in Mumbai. Oracle marks this shape Always Free eligible. It runs the collector every five minutes and checks for completed days every ten minutes. Completed days are saved as Parquet files in the public Hugging Face dataset.
 
-## Detailed Chronology of Phases
+Local snapshots stay on the VM until Hugging Face confirms the daily upload. After a successful upload, the VM removes that day's snapshots and temporary Parquet file. Failed uploads are retried later.
 
-```
-   ┌─────────────────────────────────────────────────────────┐
-   │ 05 Oct 2026: Phase 1                                    │
-   │ GitHub Actions Built-in Cron + Google Service Account   │
-   └───────────────────────────┬─────────────────────────────┘
-                               │
-               Issue: Cron jitter & delay (15-45m)
-                               ▼
-   ┌─────────────────────────────────────────────────────────┐
-   │ 06 Oct 2026: Phase 2                                    │
-   │ cron-job.org Webhook Dispatch + Google OAuth 2.0        │
-   └───────────────────────────┬─────────────────────────────┘
-                               │
-       Incident: 2,000 monthly runner minutes burned in 7 days
-                               ▼
-   ┌─────────────────────────────────────────────────────────┐
-   │ 13 Oct 2026: Phase 3 (Current Production)               │
-   │ Dedicated Oracle Cloud Always Free VM + Linux Cron      │
-   └─────────────────────────────────────────────────────────┘
-```
+The VM's old replacement candidate was terminated after the new collector was verified. Its attached boot volume was selected for permanent deletion. The live VM is named `delhi-bus-collector`.
 
----
+## Setup problems and fixes
 
-### Phase 1: Built-in GitHub Actions & Service Account (05 Oct 2026)
-*Full details: [`progress/01_Phase1_GitHub_Actions_Cron_2026-10-05.md`](01_Phase1_GitHub_Actions_Cron_2026-10-05.md)*
+1. **Oracle could not create another VCN.** The first launch failed because the tenancy had reached its VCN limit. We reused the existing Mumbai VCN and subnet.
+2. **The VM's package install took a long time.** Ubuntu was updating packages and held its package lock. We waited for that update to finish, then reran the installer.
+3. **The downloaded SSH key had broad file permissions.** SSH refused to use it. The setup helper now makes a temporary private copy with safe permissions and removes it after use.
+4. **The collector needed two private credentials.** The Delhi API key and Hugging Face token are entered through hidden prompts. They are stored in a root-owned file on the VM, not in the project or GitHub.
+5. **The first day cannot be published before it is complete.** The publisher leaves today's snapshots on the VM and waits until the next day. It then makes one Parquet file and retries if the upload fails.
 
-- **Original Goal**: Continuously capture real-time GPS locations of Delhi transport buses from the open transit data feed (`https://otd.delhi.gov.in/api/realtime/VehiclePositions.pb`).
-- **Design**:
-  - Run `.github/workflows/collect.yml` on a 5-minute cron.
-  - Store credentials as `GOOGLE_SERVICE_ACCOUNT_JSON` in GitHub Secrets.
-- **Failures Identified**:
-  - GitHub Actions runs cron workflows with low priority on a shared pool, causing delays up to 45 minutes between runs.
-  - Service accounts required awkward folder sharing and had quota isolation issues.
+## Checks completed on 6 December 2026
 
----
+- Both systemd timers were active.
+- A live collection completed and saved 394 and 395 bus records in two snapshots.
+- The Hugging Face token authenticated successfully.
+- The dataset was confirmed public.
+- No complete daily Parquet file had uploaded yet because the current collection day was still in progress.
 
-### Phase 2: External Cron & OAuth 2.0 Migration (06 Oct 2026)
-*Full details: [`progress/02_Phase2_External_Cron_OAuth_2026-10-06.md`](02_Phase2_External_Cron_OAuth_2026-10-06.md)*
+## Free service notes
 
-- **Modifications**:
-  - Moved trigger to [cron-job.org](https://cron-job.org) hitting GitHub's `repository_dispatch` webhook to eliminate cron latency.
-  - Migrated authentication to OAuth 2.0 user credentials via base64 secret `GOOGLE_DRIVE_TOKEN_B64`.
-- **The Quota Breakdown (13 Oct 2026 Incident)**:
-  - GitHub billed 1 minute per run, regardless of actual duration (15–20s):
-    $$\frac{60\text{ min}}{5\text{ min}} = 12\text{ runs/hr} \times 24\text{ hrs} = 288\text{ min/day} \times 30\text{ days} = 8,640\text{ min/month}$$
-  - The monthly free allowance of 2,000 minutes was completely drained in **under 7 days** ($\frac{2000}{288} \approx 6.94\text{ days}$), shutting down the pipeline.
-
----
-
-### Phase 3: Oracle Cloud Always Free VM & Native Cron (13 Oct 2026 - Present)
-*Full details: [`progress/03_Phase3_Oracle_Cloud_VM_2026-10-13.md`](03_Phase3_Oracle_Cloud_VM_2026-10-13.md)*
-
-- **Why Chosen (In Simple Terms)**:
-  - **Linux Cron**: Operates like an automatic background alarm clock on the server, waking up every 5 minutes and triggering the Python collection script without human intervention.
-  - **Oracle Cloud (OCI)**: Provides an **Always Free** cloud computer running 24/7 in Mumbai that never expires, eliminates GitHub's 2,000-minute billing quota entirely, and allows data collection to proceed even when your personal laptop is powered off.
-- **VM Specifications**:
-  - **Instance**: `delhi-bus-collector`
-  - **Shape**: `VM.Standard.E2.1.Micro` (1 AMD OCPU, 1 GB RAM, Always Free)
-  - **OS**: Canonical Ubuntu 24.04 LTS
-  - **Region**: India West (`ap-mumbai-1`)
-  - **IP**: `161.118.164.81`
-- **Code Refactoring & Hardening**:
-  - Added dynamic path discovery to `Collector/Collect.py` and `Collector/drive.py` so scripts run cleanly regardless of the directory from which they are executed.
-  - Added `nextPageToken` pagination in `Compiler/Compile.py` for guaranteed collection completeness.
-- **Active Cron Schedule on VM**:
-  - `*/5 * * * *` — Snapshot collection every 5 minutes.
-  - `25 18 * * *` (23:55 IST) — Daily compilation and deduplication.
-- **Verification**:
-  - Successfully verified on 13 Oct 2026 with 4,192 bus entities saved and uploaded to Google Drive.
-
----
-
-## Directory Reference in `progress/`
-
-- [`progress/01_Phase1_GitHub_Actions_Cron_2026-10-05.md`](01_Phase1_GitHub_Actions_Cron_2026-10-05.md): Phase 1 setup and limitations.
-- [`progress/02_Phase2_External_Cron_OAuth_2026-10-06.md`](02_Phase2_External_Cron_OAuth_2026-10-06.md): Phase 2 setup and the quota incident post-mortem.
-- [`progress/03_Phase3_Oracle_Cloud_VM_2026-10-13.md`](03_Phase3_Oracle_Cloud_VM_2026-10-13.md): Phase 3 Oracle Cloud VM specifications and setup.
-- [`progress/SUMMARY_PROGRESS.md`](SUMMARY_PROGRESS.md): Master summary covering all evolution milestones.
-
+The selected Oracle shape is marked Always Free eligible, and the Hugging Face dataset is public. Free service is subject to each provider's limits. Oracle can reclaim idle free VMs, and Hugging Face storage is not unlimited. Do not choose paid cloud resources to bypass an Oracle limit.

@@ -1,0 +1,11 @@
+[Unit]
+Description=Collect Delhi bus positions every five minutes
+
+[Timer]
+OnCalendar=*:0/5:00
+OnBootSec=1min
+Persistent=true
+Unit=delhi-bus-collector.service
+
+[Install]
+WantedBy=timers.target

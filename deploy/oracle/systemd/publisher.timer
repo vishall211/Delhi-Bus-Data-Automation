@@ -1,0 +1,11 @@
+[Unit]
+Description=Publish completed Delhi bus data days every ten minutes
+
+[Timer]
+OnCalendar=*:0/10:00
+OnBootSec=2min
+Persistent=true
+Unit=delhi-bus-publisher.service
+
+[Install]
+WantedBy=timers.target

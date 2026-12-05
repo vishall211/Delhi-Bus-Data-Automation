@@ -1,28 +1,13 @@
 import os
-import io
 import requests
 import pandas as pd
 
-import sys
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from google.protobuf.json_format import MessageToDict
 from google.transit import gtfs_realtime_pb2
 
-# Allow importing drive.py and referencing paths independent of working directory
-COLLECTOR_DIR = os.path.dirname(os.path.abspath(__file__))
-PROJECT_DIR = os.path.dirname(COLLECTOR_DIR)
-
-if COLLECTOR_DIR not in sys.path:
-    sys.path.insert(0, COLLECTOR_DIR)
-
-from drive import (
-    get_drive_service,
-    find_folder,
-    get_or_create_folder,
-    upload_csv
-)
+PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 API_URL = "https://otd.delhi.gov.in/api/realtime/VehiclePositions.pb"
@@ -167,18 +152,22 @@ def main():
         len(df)
     )
 
+    df["collected_at"] = now.isoformat(timespec="seconds")
+
     # --------------------------------------------------
-    # Save temporary CSV
+    # Save the snapshot locally. The daily compiler publishes it to Hugging Face.
     # --------------------------------------------------
 
-    temp_dir = os.path.join(PROJECT_DIR, "temp")
-    os.makedirs(
-        temp_dir,
-        exist_ok=True
+    day_dir = os.path.join(
+        PROJECT_DIR,
+        "data",
+        "raw",
+        now.strftime("%Y-%m-%d")
     )
+    os.makedirs(day_dir, exist_ok=True)
 
     local_path = os.path.join(
-        temp_dir,
+        day_dir,
         snapshot_filename
     )
 
@@ -188,56 +177,15 @@ def main():
     )
 
     print(
-        "Temporary CSV created:",
+        "CSV snapshot created:",
         local_path
-    )
-
-    # --------------------------------------------------
-    # Connect to Google Drive
-    # --------------------------------------------------
-
-    print("Connecting to Google Drive...")
-
-    service = get_drive_service()
-
-    main_folder_id = find_folder(
-        service,
-        "Delhi Bus Data Automation"
-    )
-
-    raw_folder_id = find_folder(
-        service,
-        "Raw",
-        main_folder_id
-    )
-
-    # --------------------------------------------------
-    # Get/create today's date folder
-    # --------------------------------------------------
-
-    date_folder_id = get_or_create_folder(
-        service,
-        date_folder_name,
-        raw_folder_id
-    )
-
-    # --------------------------------------------------
-    # Upload snapshot
-    # --------------------------------------------------
-
-    uploaded = upload_csv(
-        service,
-        local_path,
-        snapshot_filename,
-        date_folder_id
     )
 
     print()
     print("Collection successful!")
     print("Date:", date_folder_name)
     print("Records:", len(df))
-    print("Saved:", snapshot_filename)
-    print("Google Drive file ID:", uploaded["id"])
+    print("Saved locally for daily Hugging Face publishing:", local_path)
 
 
 if __name__ == "__main__":
