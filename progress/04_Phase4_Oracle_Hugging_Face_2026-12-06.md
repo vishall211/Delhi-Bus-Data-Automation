@@ -2,7 +2,7 @@
 
 **Started:** 6 December 2026
 
-**Status:** Running
+**Status:** Collector paused until the Delhi API key is replaced
 
 ## Goal
 
@@ -51,10 +51,18 @@ We kept the old VM until the replacement collected data successfully. After veri
 ## Checks completed
 
 - The new VM is running on the Always Free eligible Micro shape.
-- The five-minute collector and ten-minute publisher timers are active.
+- The five-minute collector and ten-minute publisher timers were enabled.
 - Two live collection runs saved 394 and 395 records.
 - Hugging Face authentication succeeded, and the target dataset was confirmed public.
 - No daily Parquet file had been uploaded during the check because the collection day was not over yet.
+
+## Incident on 7–8 December 2026
+
+The Delhi feed began returning `401 Unauthorized` for the saved API key. Collection runs failed, so no snapshots were saved for 7 December. The Hugging Face dataset still has `data/2026-12-06.parquet` as its latest daily file. Today's data cannot be uploaded while collection is failing.
+
+We paused the five-minute collector timer to stop repeated failed requests. The publisher timer remains active. The log showed the full feed URL, which includes the API key, so the collector code is being changed to report the HTTP status without printing the URL.
+
+The owner must create a replacement Delhi API key and run `bash deploy/oracle/update-api-key.sh` from the project folder on the Mac. This helper updates only the Delhi API key, keeps the current Hugging Face token on the VM, and restarts both timers. Do not share the new key in chat.
 
 ## Free service limits
 

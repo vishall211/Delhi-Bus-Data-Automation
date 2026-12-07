@@ -17,13 +17,24 @@ def collect_vehicle_data(api_key):
 
     print("Fetching Delhi bus realtime data...")
 
-    response = requests.get(
-        API_URL,
-        params={"key": api_key},
-        timeout=60
-    )
+    try:
+        response = requests.get(
+            API_URL,
+            params={"key": api_key},
+            timeout=60
+        )
+    except requests.RequestException as exc:
+        # Do not print the request URL: it contains the API key.
+        raise RuntimeError(
+            f"Delhi bus feed request failed ({type(exc).__name__})."
+        ) from None
 
-    response.raise_for_status()
+    if not response.ok:
+        hint = " Check the API key." if response.status_code in (401, 403) else " Try again later."
+        # Requests' default HTTPError includes the full URL and query string.
+        raise RuntimeError(
+            f"Delhi bus feed returned HTTP {response.status_code}.{hint}"
+        )
 
     feed = gtfs_realtime_pb2.FeedMessage()
     feed.ParseFromString(response.content)

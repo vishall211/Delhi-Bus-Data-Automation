@@ -10,11 +10,13 @@ The old Drive upload code, its Google API dependencies, and the unused GitHub Ac
 
 ## Current setup — Phase 4
 
-The live collector is on an Oracle `VM.Standard.E2.1.Micro` VM in Mumbai. Oracle marks this shape Always Free eligible. It runs the collector every five minutes and checks for completed days every ten minutes. Completed days are saved as Parquet files in the public Hugging Face dataset.
+The live collector is on an Oracle `VM.Standard.E2.1.Micro` VM in Mumbai. Oracle marks this shape Always Free eligible. It is designed to collect every five minutes and check for completed days every ten minutes. Completed days are saved as Parquet files in the public Hugging Face dataset.
 
 Local snapshots stay on the VM until Hugging Face confirms the daily upload. After a successful upload, the VM removes that day's snapshots and temporary Parquet file. Failed uploads are retried later.
 
 The VM's old replacement candidate was terminated after the new collector was verified. Its attached boot volume was selected for permanent deletion. The live VM is named `delhi-bus-collector`.
+
+On 7 December the Delhi feed began returning `401 Unauthorized` for the saved API key. The latest published file is `data/2026-12-06.parquet`, and no local snapshots for 7 December were found. The collector timer is paused until the owner replaces the API key with `bash deploy/oracle/update-api-key.sh`. The publisher timer remains active.
 
 ## Setup problems and fixes
 

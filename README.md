@@ -19,8 +19,8 @@ If an upload fails, the VM keeps the local files and tries again later. A day is
 - Oracle VM in Mumbai, running Ubuntu 24.04 on `VM.Standard.E2.1.Micro`.
 - The VM is marked Always Free eligible in Oracle Cloud.
 - Hugging Face authentication works, and the target dataset is public.
-- The five-minute collection timer and ten-minute publishing timer are active.
-- A live collection check succeeded with 394 and 395 bus records. The first complete daily Parquet upload happens after the current collection day ends.
+- The ten-minute publishing timer is active. The five-minute collection timer is paused until the Delhi API key is replaced.
+- The API returned `401 Unauthorized` starting on 7 December 2026. The latest published file is `data/2026-12-06.parquet`; no local snapshots for 7 December were found.
 - The previous Oracle VM was terminated after the new collector worked. Its attached boot volume was selected for permanent deletion.
 
 The Google Drive files from the older setup were left untouched for manual download. Google Drive is no longer used by this project.
@@ -87,6 +87,14 @@ The live VM is already set up. These steps are for a replacement VM:
    ```
 
    Enter the VM address and private key path when asked. The helper does not display the API key or Hugging Face token while you type. It sends them over SSH and enables both timers.
+
+If only the Delhi API key needs replacing, use this helper instead. It keeps the existing Hugging Face token on the VM:
+
+```bash
+bash deploy/oracle/update-api-key.sh
+```
+
+Enter the VM address and private key path, then type the new API key at the hidden prompt. Do not paste it into chat.
 
 7. Check the schedule:
 
