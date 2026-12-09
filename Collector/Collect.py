@@ -10,7 +10,10 @@ from google.transit import gtfs_realtime_pb2
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-API_URL = "https://otd.delhi.gov.in/api/realtime/VehiclePositions.pb"
+API_URL = (
+    "https://dts-backend.transportstack.in/api/dataset/otd/get-file"
+    "?agency=delhi-buses&category=realtime_gtfs&filename=VehiclePositions.pb"
+)
 
 
 def collect_vehicle_data(api_key):
@@ -20,8 +23,8 @@ def collect_vehicle_data(api_key):
     try:
         response = requests.get(
             API_URL,
-            params={"key": api_key},
-            timeout=60
+            headers={"x-api-key": api_key},
+            timeout=(15, 90)
         )
     except requests.RequestException as exc:
         # Do not print the request URL: it contains the API key.

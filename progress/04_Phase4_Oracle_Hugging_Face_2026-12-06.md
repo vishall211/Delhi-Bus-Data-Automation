@@ -2,7 +2,7 @@
 
 **Started:** 6 December 2026
 
-**Status:** Collector paused until the Delhi API key is replaced
+**Status:** Collector and publisher timers active as of 9 December 2026
 
 ## Goal
 
@@ -62,7 +62,9 @@ The Delhi feed began returning `401 Unauthorized` for the saved API key. Collect
 
 We paused the five-minute collector timer to stop repeated failed requests. The publisher timer remains active. The log showed the full feed URL, which includes the API key, so the collector code is being changed to report the HTTP status without printing the URL.
 
-The owner must create a replacement Delhi API key and run `bash deploy/oracle/update-api-key.sh` from the project folder on the Mac. This helper updates only the Delhi API key, keeps the current Hugging Face token on the VM, and restarts both timers. Do not share the new key in chat.
+On 9 December, the collector was changed to use the Transport Stack gateway. The API key is now sent in the `x-api-key` header. The updated script was copied to the VM, and the key saved in the local `credentials.py` file was installed in the VM's protected environment file. A first collection then saved 5,675 vehicle records for 9 December. Both timers are active again. The 9 December Parquet file will be created and uploaded after the collection day ends.
+
+During the key update, a formatting mistake briefly merged the VM's environment settings into one line. We caught it by checking the file structure, restored the separate settings without displaying or replacing the Hugging Face token, and confirmed the collector could run.
 
 ## Free service limits
 

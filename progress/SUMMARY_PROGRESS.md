@@ -16,7 +16,7 @@ Local snapshots stay on the VM until Hugging Face confirms the daily upload. Aft
 
 The VM's old replacement candidate was terminated after the new collector was verified. Its attached boot volume was selected for permanent deletion. The live VM is named `delhi-bus-collector`.
 
-On 7 December the Delhi feed began returning `401 Unauthorized` for the saved API key. The latest published file is `data/2026-12-06.parquet`, and no local snapshots for 7 December were found. The collector timer is paused until the owner replaces the API key with `bash deploy/oracle/update-api-key.sh`. The publisher timer remains active.
+On 7 December the old Delhi feed address began returning errors. On 9 December, the collector was moved to the Transport Stack gateway and changed to send the API key in the `x-api-key` header. A live run saved 5,675 records to the VM. Both timers are active again. The 9 December daily Parquet file will be published after that day ends; the upload has not yet been confirmed.
 
 ## Setup problems and fixes
 

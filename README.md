@@ -19,8 +19,9 @@ If an upload fails, the VM keeps the local files and tries again later. A day is
 - Oracle VM in Mumbai, running Ubuntu 24.04 on `VM.Standard.E2.1.Micro`.
 - The VM is marked Always Free eligible in Oracle Cloud.
 - Hugging Face authentication works, and the target dataset is public.
-- The ten-minute publishing timer is active. The five-minute collection timer is paused until the Delhi API key is replaced.
-- The API returned `401 Unauthorized` starting on 7 December 2026. The latest published file is `data/2026-12-06.parquet`; no local snapshots for 7 December were found.
+- Both the five-minute collection timer and the ten-minute publishing timer are active.
+- The collector now uses the Transport Stack gateway and sends the Delhi API key in the `x-api-key` header. On 9 December 2026, it saved 5,675 vehicle records in a local snapshot. The day's Parquet file is published after the day ends.
+- The latest published file may still be `data/2026-12-06.parquet` until the next full collection day is compiled and uploaded. No snapshots were found for 7 December.
 - The previous Oracle VM was terminated after the new collector worked. Its attached boot volume was selected for permanent deletion.
 
 The Google Drive files from the older setup were left untouched for manual download. Google Drive is no longer used by this project.
@@ -53,7 +54,7 @@ Each row is one bus position observation. Repeated observations of the same bus 
 
 ## Secrets and keys
 
-The collector needs a Delhi API key and a Hugging Face token with write access to the dataset. On the VM they are stored in `/etc/delhi-bus-collector.env`, owned by root and readable only by root. The SSH private key stays on the owner's Mac.
+The collector needs a Delhi API key and a Hugging Face token with write access to the dataset. It requests vehicle positions from the Transport Stack gateway and sends the Delhi API key in the `x-api-key` header. On the VM, both tokens are stored in `/etc/delhi-bus-collector.env`, owned by root and readable only by root. The SSH private key stays on the owner's Mac.
 
 Never commit API keys, Hugging Face tokens, SSH private keys, OAuth files, or generated data to GitHub. The `.gitignore` file excludes these items.
 
@@ -113,4 +114,4 @@ Enter the VM address and private key path, then type the new API key at the hidd
 
 ## Data source
 
-Bus locations come from the [Delhi Open Transit Data](https://otd.delhi.gov.in/) real-time feed. Follow the source's terms when reusing or sharing the data.
+Bus locations come from the Delhi bus real-time feed provided through [Transport Stack](https://delhi.transportstack.in/data-services/datadetails/7). Follow the source's terms when reusing or sharing the data.
